@@ -109,51 +109,270 @@ let verses = raw.split(separator: "\n").enumerated().map { i, line -> Verse in
 }
 @main struct MINDApp: App { var body: some Scene { WindowGroup { Feed() } } }
 struct Feed: View {
- @AppStorage("startDay") private var startDay = ""
- @AppStorage("favorites") private var favorites = ""
- @State private var position: Int? = 0
- @State private var saved = false
- @State private var now = Date()
- @Environment(\.scenePhase) private var phase
- var day: Int { let c = Calendar.current; let start = Date(timeIntervalSince1970: Double(startDay) ?? now.timeIntervalSince1970); return min(9,max(0,c.dateComponents([.day],from:c.startOfDay(for:start),to:c.startOfDay(for:now)).day ?? 0)) }
- var liked: Set<Int> { Set(favorites.split(separator:",").compactMap { Int($0) }) }
- let colors: [UInt32] = [0x192e25,0x292c39,0x49372e,0x293a42,0x343d2d,0x25312c,0x413d35,0x343047,0x263d40,0x192822]
- func toggle(_ id: Int) { var s=liked; if s.contains(id) { s.remove(id) } else { s.insert(id) }; favorites=s.sorted().map { String($0) }.joined(separator:",") }
- func refresh(_ date: Date) { let old=day; now=date; if old != day { position=0 } }
- var body: some View {
- ZStack(alignment:.top) {
- Color.black.ignoresSafeArea()
- ScrollView(.vertical) {
- LazyVStack(spacing:0) {
- ForEach(0..<10) { i in
- let v=verses[day*10+i]
- let c=colors[i]
- let bg=Color(red:Double((c >> 16) & 255)/255,green:Double((c >> 8) & 255)/255,blue:Double(c & 255)/255)
- ZStack {
- bg
- RadialGradient(colors:[.white.opacity(0.08),.clear],center:.top,radius:350)
- VStack(spacing:24) {
- Spacer(minLength:65)
- Image(systemName:"cross").font(.system(size:28,weight:.light)).foregroundStyle(.white.opacity(0.65))
- Text(v.text).font(.system(size:29,weight:.medium,design:.serif)).multilineTextAlignment(.center).lineSpacing(10).minimumScaleFactor(0.55)
- Text(v.ref).font(.headline).foregroundStyle(.white.opacity(0.75))
- Text("말씀의 뜻을 풀어 쓴 묵상문").font(.caption).foregroundStyle(.white.opacity(0.55))
- Spacer(minLength:12)
- HStack(spacing:32) {
- Button { toggle(v.id) } label: { Image(systemName:liked.contains(v.id) ? "heart.fill":"heart").font(.title).foregroundStyle(liked.contains(v.id) ? Color.pink:Color.white) }.accessibilityLabel("말씀 저장")
- ShareLink(item:"\(v.text) — \(v.ref) (묵상문)") { Image(systemName:"square.and.arrow.up").font(.title2) }
- }
- Text(i==9 ? (day==9 ? "100개의 말씀을 모두 만났어요":"오늘의 말씀 완료 · 내일 다시 만나요"):"⌃  위로 밀어 다음 말씀").font(.caption).foregroundStyle(.white.opacity(0.65)).padding(.bottom,22)
- }.padding(.horizontal,32)
- }.containerRelativeFrame(.vertical).id(i)
- }
- }.scrollTargetLayout()
- }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
- HStack { Text("MIND").font(.system(size:23,weight:.bold)).tracking(5); Spacer(); Text("DAY \(day+1) · \((position ?? 0)+1)/10").font(.caption.monospaced()); Button { saved=true } label: { Image(systemName:"bookmark").font(.title2) }.accessibilityLabel("저장한 말씀") }.padding(20)
- }.foregroundStyle(.white).preferredColorScheme(.dark)
- .onAppear { if startDay.isEmpty { startDay=String(now.timeIntervalSince1970) } }
- .onChange(of:phase) { p in if p == .active { refresh(Date()) } }
- .onReceive(Timer.publish(every:30,on:.main,in:.common).autoconnect()) { refresh($0) }
- .sheet(isPresented:$saved) { NavigationStack { List(verses.filter { liked.contains($0.id) }) { v in VStack(alignment:.leading,spacing:8) { Text(v.text); Text(v.ref).font(.caption) }.swipeActions { Button(role:.destructive) { toggle(v.id) } label: { Label("삭제",systemImage:"trash") } } }.navigationTitle("저장한 말씀").toolbar { ToolbarItem(placement:.confirmationAction) { Button("닫기") { saved=false } } } } }
- }
+    @AppStorage("startDay") private var startDay = ""
+    @AppStorage("favorites") private var favorites = ""
+    @State private var position: Int? = 0
+    @State private var saved = false
+    @State private var now = Date()
+    @Environment(\.scenePhase) private var phase
+
+    private let colors: [UInt32] = [
+        0x192e25, 0x292c39, 0x49372e,
+        0x293a42, 0x343d2d, 0x25312c,
+        0x413d35, 0x343047, 0x263d40,
+        0x192822
+    ]
+
+    var day: Int {
+        let calendar = Calendar.current
+        let start = Date(
+            timeIntervalSince1970:
+                Double(startDay) ?? now.timeIntervalSince1970
+        )
+        let days = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: start),
+            to: calendar.startOfDay(for: now)
+        ).day ?? 0
+
+        return min(9, max(0, days))
+    }
+
+    var liked: Set<Int> {
+        Set(favorites.split(separator: ",").compactMap {
+            Int($0)
+        })
+    }
+
+    func toggle(_ id: Int) {
+        var items = liked
+
+        if items.contains(id) {
+            items.remove(id)
+        } else {
+            items.insert(id)
+        }
+
+        favorites = items.sorted()
+            .map { String($0) }
+            .joined(separator: ",")
+    }
+
+    func refresh(_ date: Date) {
+        let old = day
+        now = date
+
+        if old != day {
+            position = 0
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            feedContent
+            header
+        }
+        .foregroundStyle(Color.white)
+        .preferredColorScheme(.dark)
+        .onAppear {
+            if startDay.isEmpty {
+                startDay = String(now.timeIntervalSince1970)
+            }
+        }
+        .onChange(of: phase) { _, newPhase in
+            if newPhase == .active {
+                refresh(Date())
+            }
+        }
+        .onReceive(
+            Timer.publish(
+                every: 30,
+                on: .main,
+                in: .common
+            ).autoconnect()
+        ) { date in
+            refresh(date)
+        }
+        .sheet(isPresented: $saved) {
+            savedContent
+        }
+    }
+
+    private var feedContent: some View {
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(0..<10, id: \.self) { index in
+                    versePage(index)
+                        .containerRelativeFrame(.vertical)
+                        .id(index)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+    }
+
+    private func versePage(_ index: Int) -> some View {
+        let verse = verses[day * 10 + index]
+        let hex = colors[index]
+
+        let background = Color(
+            red: Double((hex >> 16) & 255) / 255,
+            green: Double((hex >> 8) & 255) / 255,
+            blue: Double(hex & 255) / 255
+        )
+
+        return VersePage(
+            verse: verse,
+            background: background,
+            isLiked: liked.contains(verse.id),
+            footer: footerText(index),
+            onLike: {
+                toggle(verse.id)
+            }
+        )
+    }
+
+    private func footerText(_ index: Int) -> String {
+        if index != 9 {
+            return "⌃  위로 밀어 다음 말씀"
+        }
+
+        if day == 9 {
+            return "100개의 말씀을 모두 만났어요"
+        }
+
+        return "오늘의 말씀 완료 · 내일 다시 만나요"
+    }
+
+    private var header: some View {
+        HStack {
+            Text("MIND")
+                .font(.system(size: 23, weight: .bold))
+                .tracking(5)
+
+            Spacer()
+
+            Text("DAY \(day + 1) · \((position ?? 0) + 1)/10")
+                .font(.caption.monospaced())
+
+            Button {
+                saved = true
+            } label: {
+                Image(systemName: "bookmark")
+                    .font(.title2)
+            }
+            .accessibilityLabel("저장한 말씀")
+        }
+        .padding(20)
+    }
+
+    private var savedContent: some View {
+        NavigationStack {
+            List(verses.filter { liked.contains($0.id) }) { verse in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verse.text)
+
+                    Text(verse.ref)
+                        .font(.caption)
+                }
+                .swipeActions {
+                    Button(role: .destructive) {
+                        toggle(verse.id)
+                    } label: {
+                        Label("삭제", systemImage: "trash")
+                    }
+                }
+            }
+            .navigationTitle("저장한 말씀")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("닫기") {
+                        saved = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct VersePage: View {
+    let verse: Verse
+    let background: Color
+    let isLiked: Bool
+    let footer: String
+    let onLike: () -> Void
+
+    var body: some View {
+        ZStack {
+            background
+
+            RadialGradient(
+                colors: [
+                    Color.white.opacity(0.08),
+                    Color.clear
+                ],
+                center: .top,
+                startRadius: 0,
+                endRadius: 350
+            )
+
+            VStack(spacing: 24) {
+                Spacer(minLength: 65)
+
+                Image(systemName: "cross")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(Color.white.opacity(0.65))
+
+                Text(verse.text)
+                    .font(.system(
+                        size: 29,
+                        weight: .medium,
+                        design: .serif
+                    ))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(10)
+                    .minimumScaleFactor(0.55)
+
+                Text(verse.ref)
+                    .font(.headline)
+                    .foregroundStyle(Color.white.opacity(0.75))
+
+                Text("말씀의 뜻을 풀어 쓴 묵상문")
+                    .font(.caption)
+                    .foregroundStyle(Color.white.opacity(0.55))
+
+                Spacer(minLength: 12)
+
+                actionButtons
+
+                Text(footer)
+                    .font(.caption)
+                    .foregroundStyle(Color.white.opacity(0.65))
+                    .padding(.bottom, 22)
+            }
+            .padding(.horizontal, 32)
+        }
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 32) {
+            Button(action: onLike) {
+                Image(systemName: isLiked ? "heart.fill" : "heart")
+                    .font(.title)
+                    .foregroundStyle(isLiked ? Color.pink : Color.white)
+            }
+            .accessibilityLabel("말씀 저장")
+
+            ShareLink(
+                item: "\(verse.text) — \(verse.ref) (묵상문)"
+            ) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.title2)
+            }
+        }
+    }
 }
